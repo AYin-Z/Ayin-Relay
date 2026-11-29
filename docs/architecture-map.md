@@ -30,6 +30,10 @@ flowchart LR
 
 For file-level imports, install the locked desktop development dependencies and run `python scripts/architecture-imports.py > imports.dot`. The graph uses Python AST imports and the TypeScript compiler's import scanner, including relative imports in Vue scripts and Astro frontmatter. It includes tests, type annotations and deferred imports. Manifest loading, calculated module names, shell execution, Rust commands, network protocols and assets require the contracts below. A missing edge alone cannot establish removability. Run `python scripts/architecture-imports.py --check-desktop` to enforce the desktop source boundary.
 
+### Interpreting cycles
+
+The desktop source graph has no cycles under the local import check, including type-only edges. Python has two groups of mutually reachable files in the broader syntactic graph. The Relay group includes package re-exports, version reads, type-checking references to the server and delayed imports. A fresh-interpreter test constructs the proxy app and imports configuration without loading the server. The Voice Lab console loads Textual only when an interactive session can use it. Textual imports the shared session state and helpers. Preserve the optional dependency and console fallback when editing that boundary. A syntactic cycle here warrants checking import timing before changing package structure.
+
 ## Working boundaries
 
 | Change | Owner and interface | What crosses the boundary | Verification |
