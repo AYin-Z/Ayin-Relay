@@ -5,6 +5,11 @@ scripts and docs) continue to work after the Phase 2 plugin consolidation.
 New code should import from ``plugin.relay`` directly.
 """
 
-from plugin.relay import __version__, create_app, main  # noqa: F401
+from typing import TYPE_CHECKING
+
+from plugin.relay import __getattr__, __version__
+
+if TYPE_CHECKING:
+    from plugin.relay.server import create_app, main
 
 __all__ = ["__version__", "create_app", "main"]
