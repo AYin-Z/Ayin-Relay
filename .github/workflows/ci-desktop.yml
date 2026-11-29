@@ -8,6 +8,7 @@ on:
       - 'desktop/**'
       - 'scripts/architecture-imports.py'
       - 'scripts/architecture-js-imports.cjs'
+      - 'scripts/tests/architecture_imports_test.py'
       - '.github/workflows/ci-desktop.yml'
 
 permissions:
@@ -41,7 +42,9 @@ jobs:
         run: npm run check:version-sync
 
       - name: Check desktop module boundaries
-        run: python ../scripts/architecture-imports.py --check-desktop
+        run: |
+          python ../scripts/tests/architecture_imports_test.py
+          python ../scripts/architecture-imports.py --check-desktop
 
       - name: Type-check
         run: npm run type-check
