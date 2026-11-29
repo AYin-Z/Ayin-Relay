@@ -10,7 +10,7 @@ Use `python scripts/check-version-tracks.py` to validate versions. The two surfa
 ## Prepare and publish
 
 1. Merge and verify the feature changes on `dev`. Open a separate release-preparation branch from current `origin/dev` after the applicable release scope is approved.
-2. Bump only the affected surface with `bash scripts/bump-plugin-version.sh <version>` or `npm version --no-git-tag-version <version>` in `desktop/`. Update the matching release notes and changelog. The notes use public examples and contain no credentials or private infrastructure.
+2. Install uv for server release preparation. Bump only the affected surface with `bash scripts/bump-plugin-version.sh <version>` or `npm version --no-git-tag-version <version>` in `desktop/`. Update the matching release notes and changelog. The notes use public examples and contain no credentials or private infrastructure.
 3. Merge release preparation into `dev`. Candidate releases use an immutable prerelease tag for the tested `dev` revision. For a stable release, open and merge the `dev` → `main` release PR and tag the resulting `main` tip.
 4. Use the release approval workflow for the selected surface. Verify the immutable tag and exact-source artifacts. The private download portal uses a credential-free connector template built from a pinned Windows executable. Build it with [the packaging instructions](desktop/connector/README.md#build-the-portal-template).
 5. Verify the artifact actually used by the deployment. Record the candidate's artifact digest, an authorized test enrollment, reconnect after interruption, and the rollback version. GitHub publishing alone does not update a deployed node.
