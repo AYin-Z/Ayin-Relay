@@ -29,6 +29,48 @@ for suffix in ("", "._patch", "._handlers", "._command_middleware"):
                 subprocess.run([sys.executable, "-c", script, *order], check=True,
                                cwd=Path(__file__).resolve().parents[2])
 
+    def test_managed_hook_shares_only_the_same_installation(self) -> None:
+        script = """
+from importlib import import_module
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from plugin import compat
+
+managed = compat.BOOTSTRAP_PACKAGE
+legacy = compat.LEGACY_BOOTSTRAP_PACKAGE
+
+def children(name):
+    return tuple(import_module(name + suffix) for suffix in
+                 ("", "._patch", "._handlers", "._command_middleware"))
+
+if sys.argv[1] == "legacy-first":
+    first = children(legacy)
+    exec(compat.PTH_CONTENT, {})
+else:
+    exec(compat.PTH_CONTENT, {})
+    first = children(managed)
+assert first == children(legacy) == children("plugin.hermes_relay_bootstrap")
+exec(compat.PTH_CONTENT, {})
+assert children(managed) == first
+assert sum(isinstance(finder, first[1]._AioHttpWebFinder) for finder in sys.meta_path) == 1
+with tempfile.TemporaryDirectory() as raw:
+    other = Path(raw)
+    shutil.copytree(compat.PLUGIN_DIR / "hermes_relay_bootstrap", other / "hermes_relay_bootstrap")
+    exec(compat._managed_pth_content(other), {})
+    second = children(managed)
+    assert all(left is not right for left, right in zip(first, second))
+    assert first[2]._adapter_state is not second[2]._adapter_state
+    assert children(legacy) == first
+    exec(compat.PTH_CONTENT, {})
+    assert children(managed) == first
+"""
+        for order in ("legacy-first", "managed-first"):
+            with self.subTest(order=order):
+                subprocess.run([sys.executable, "-c", script, order], check=True,
+                               cwd=Path(__file__).resolve().parents[2])
+
     def test_status_detects_managed_pth(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

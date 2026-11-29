@@ -70,7 +70,7 @@ import logging
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Any, Dict
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("hermes_relay_bootstrap._handlers")
 
 
 # ---------------------------------------------------------------------------
