@@ -15,7 +15,7 @@
 // One-shot, non-interactive. No REPL. Designed for keybinding-from-Windows
 // or "type paste in another terminal then /paste in the TUI" workflows.
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { captureClipboardImage } from '../chatAttach.js'
 import { getActiveDesktopRelayUrl } from '../desktopConfig.js'
 import { theme as makeTheme } from '../lib/theme.js'

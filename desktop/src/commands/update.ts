@@ -18,7 +18,7 @@ import { createInterface } from 'node:readline'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { canonicalRelayUrl } from '../lib/hostAccessPolicy.js'
 import { resolveFirstRunUrl } from '../relayUrlPrompt.js'
 import { fetchRelayRelease, stageRelayRelease } from '../relayUpdate.js'

@@ -29,145 +29,8 @@ import { theme as makeTheme } from './lib/theme.js'
 import { finalizePendingUpdate } from './updater.js'
 import { VERSION } from './version.js'
 
-/** Read the embedded build-time version. src/version.ts is regenerated
- * from package.json by `npm run gen:version` before every build, which
- * makes the version available to Bun-compiled binaries where reading
- * package.json at runtime via __dirname fails (the binary has no real
- * filesystem layout). */
-function readVersion(): string {
-  return VERSION
-}
-
-export interface ParsedArgs {
-  command: string
-  flags: Record<string, string | true>
-  positional: string[]
-}
-
-const SHORT_FLAGS: Record<string, string> = {
-  h: 'help',
-  v: 'version',
-  q: 'quiet'
-}
-
-const BOOLEAN_FLAGS = new Set([
-  'help',
-  'version',
-  'quiet',
-  'verbose',
-  'json',
-  'no-color',
-  'non-interactive',
-  'reveal-tokens',
-  'raw',
-  'no-tools',
-  'relay-chat',
-  'grant-tools',
-  'auto-grant-tools',
-  'log-human',
-  'log-json',
-  'status',
-  'detach',
-  'administrator',
-  'user',
-  'elevation-child',
-  'allow-tools',
-  'allow-computer-use',
-  'experimental-computer-use',
-  'no-computer-use',
-  'no-voice',
-  'no-open',
-  'check',
-  'from-relay',
-  'verify-rollout',
-  'installer',
-  'download-only',
-  'force',
-  'yes',
-  'new',
-  'watch-editor',
-  'clear'
-])
-
-function parseArgs(argv: string[]): ParsedArgs {
-  const args = argv.slice(2)
-  const positional: string[] = []
-  const flags: Record<string, string | true> = {}
-  let command = ''
-
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!
-
-    if (a === '--') {
-      // Rest is positional.
-      for (let j = i + 1; j < args.length; j++) {
-        positional.push(args[j]!)
-      }
-      break
-    }
-
-    if (a.startsWith('--')) {
-      const eq = a.indexOf('=')
-      if (eq >= 0) {
-        flags[a.slice(2, eq)] = a.slice(eq + 1)
-        continue
-      }
-      const name = a.slice(2)
-      if (BOOLEAN_FLAGS.has(name)) {
-        flags[name] = true
-        continue
-      }
-      // Value-taking flag: consume next arg if present and not a flag.
-      const next = args[i + 1]
-      if (next !== undefined && !next.startsWith('-')) {
-        flags[name] = next
-        i++
-      } else {
-        flags[name] = true
-      }
-      continue
-    }
-
-    if (a.startsWith('-') && a.length === 2) {
-      const k = a[1]!
-      flags[SHORT_FLAGS[k] ?? k] = true
-      continue
-    }
-
-    if (!command) {
-      command = a
-    } else {
-      positional.push(a)
-    }
-  }
-
-  return { command, flags, positional }
-}
-
-const KNOWN_COMMANDS = new Set([
-  'audit',
-  'chat',
-  'computer-use',
-  'connector',
-  'daemon',
-  'devices',
-  'doctor',
-  'grants',
-  'hosts',
-  'paste',
-  'pair',
-  'relay',
-  'sessions',
-  'shell',
-  'plugins',
-  'status',
-  'tools',
-  'update',
-  'ui',
-  'voice',
-  'workspace',
-  'help'
-])
+import { parseArgs } from './cliArgs.js'
+export type { ParsedArgs } from './cliArgs.js'
 
 const HELP = `hermes-relay — thin-client CLI for a remote Hermes agent over WSS
 
@@ -289,7 +152,7 @@ export async function main(argv = process.argv): Promise<number> {
   if (!inspectingUpdate) await finalizePendingUpdate()
 
   if (args.flags.version) {
-    process.stdout.write(`hermes-relay ${readVersion()}\n`)
+    process.stdout.write(`hermes-relay ${VERSION}\n`)
     return 0
   }
 
@@ -319,12 +182,6 @@ export async function main(argv = process.argv): Promise<number> {
     if (args.positional.length === 0) {
       return shellCommand(args)
     }
-    return chatCommand(args)
-  }
-
-  if (!KNOWN_COMMANDS.has(args.command)) {
-    args.positional.unshift(args.command)
-    args.command = 'chat'
     return chatCommand(args)
   }
 
@@ -372,9 +229,9 @@ export async function main(argv = process.argv): Promise<number> {
     case 'workspace':
       return workspaceCommand(args)
     default:
-      process.stderr.write(`unknown command: ${args.command}\n`)
-      process.stderr.write(HELP)
-      return 2
+      args.positional.unshift(args.command)
+      args.command = 'chat'
+      return chatCommand(args)
   }
 }
 

@@ -18,7 +18,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { humanExpiry } from '../banner.js'
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { theme as makeTheme, type Theme } from '../lib/theme.js'
 import { printUsage, type UsageSpec } from '../lib/usage.js'
 import { listSessions } from '../remoteSessions.js'

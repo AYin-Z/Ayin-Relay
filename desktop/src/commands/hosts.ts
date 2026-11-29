@@ -1,4 +1,4 @@
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { getActiveDesktopRelayUrl, getDesktopHostAliases, setActiveDesktopRelayUrl, setDesktopHostAlias } from '../desktopConfig.js'
 import {
   effectiveHostAccessMode,

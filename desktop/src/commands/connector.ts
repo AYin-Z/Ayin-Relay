@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { isAbsolute, win32 } from 'node:path'
 import { promisify } from 'node:util'
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { desktopDeviceId, desktopRelayIdentity, DEVICE_ID_PATTERN } from '../deviceIdentity.js'
 import { receiveBrowserEnrollment } from '../lib/browserEnrollment.js'
 import { canonicalRelayUrl, getHostAccessMode, setHostAccessMode } from '../lib/hostAccessPolicy.js'

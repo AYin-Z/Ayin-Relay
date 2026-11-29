@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import readline from 'node:readline/promises'
 import test, { type TestContext } from 'node:test'
 
-import type { ParsedArgs } from '../src/cli.js'
+import type { ParsedArgs } from '../src/cliArgs.js'
 import { chatCommand } from '../src/commands/chat.js'
 import { hostsCommand } from '../src/commands/hosts.js'
 import { connectAndAuth } from '../src/commands/shell.js'

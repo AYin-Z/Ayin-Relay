@@ -6,7 +6,7 @@
 // `desktop.workspace` envelope, so `workspace --json | jq` is the
 // canonical way to see exactly what the agent will receive.
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { detectActiveEditor, type ActiveEditorHint } from '../activeEditor.js'
 import { theme as makeTheme, type Theme } from '../lib/theme.js'
 import { printUsage, type UsageSpec } from '../lib/usage.js'

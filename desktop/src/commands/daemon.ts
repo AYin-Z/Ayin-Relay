@@ -35,7 +35,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { VERSION } from '../version.js'
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { desktopRelayIdentity } from '../deviceIdentity.js'
 import { inferEndpointRole } from '../endpoint.js'
 import { GatewayClient } from '../gatewayClient.js'

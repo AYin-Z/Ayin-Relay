@@ -5,7 +5,7 @@
 // token expires) captured from the auth.ok handshake.
 
 import { humanExpiry, parseRole, roleLabel } from '../banner.js'
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { theme as makeTheme } from '../lib/theme.js'
 import { printUsage, type UsageSpec } from '../lib/usage.js'
 import { listSessions, type RemoteSessionRecord } from '../remoteSessions.js'
