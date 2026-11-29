@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,22 @@ from plugin import cli, compat
 
 
 class CompatTests(unittest.TestCase):
+    def test_legacy_and_plugin_bootstrap_share_module_state(self) -> None:
+        script = """
+import importlib
+import sys
+
+first, second = sys.argv[1:]
+for suffix in ("", "._patch", "._handlers", "._command_middleware"):
+    assert importlib.import_module(first + suffix) is importlib.import_module(second + suffix)
+"""
+        legacy = "hermes_relay_bootstrap"
+        canonical = "plugin.hermes_relay_bootstrap"
+        for order in ((legacy, canonical), (canonical, legacy)):
+            with self.subTest(first=order[0]):
+                subprocess.run([sys.executable, "-c", script, *order], check=True,
+                               cwd=Path(__file__).resolve().parents[2])
+
     def test_status_detects_managed_pth(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
