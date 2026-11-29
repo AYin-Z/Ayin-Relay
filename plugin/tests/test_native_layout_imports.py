@@ -53,7 +53,10 @@ class ServiceImportBoundaryTest(unittest.TestCase):
         script = """
 import sys
 import relay_server
-from plugin.relay import config
+from types import SimpleNamespace
+from plugin.relay.config import RelayConfig
+from plugin.relay.secure_proxy import create_secure_proxy_app
+create_secure_proxy_app(SimpleNamespace(config=RelayConfig()))
 assert "plugin.relay.server" not in sys.modules
 assert "plugin.relay.realtime_agent.broker" not in sys.modules
 from plugin.relay import create_app, main, server
