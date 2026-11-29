@@ -12,7 +12,10 @@ on:
   push:
     branches: [main, dev]
     paths:
-      - "plugin/*.py"
+      - "plugin/**/*.py"
+      - "!plugin/dashboard/**"
+      - "plugin/requirements.txt"
+      - "hermes_relay_bootstrap.pth"
       - "plugin/plugin.yaml"
       - "plugin/relay/**"
       - "plugin/tools/**"
@@ -108,6 +111,9 @@ jobs:
           pip install -e '.[connector-portal]'
           pip install pytest responses
 
+      - name: Check bootstrap ownership and import boundaries
+        run: python -m pytest -q plugin/tests/test_compat.py plugin/tests/test_native_layout_imports.py
+
       - name: Run focused Plugin tests
         run: |
           python -m pytest \
@@ -134,7 +140,6 @@ jobs:
             scripts/tests/build_signed_windows_connector_test.py \
             scripts/tests/prepare_windows_connector_deployment_test.py \
             plugin/tests/test_profile_plugin_registration.py \
-            plugin/tests/test_native_layout_imports.py \
             plugin/tests/test_profile_discovery.py \
             plugin/tests/test_profiles_updated_broadcast.py \
             plugin/tests/test_git_state.py \

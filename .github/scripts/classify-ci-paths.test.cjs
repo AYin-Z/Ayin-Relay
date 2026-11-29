@@ -22,6 +22,14 @@ assert.deepEqual(classifyCiPaths(['.github/workflows/approve-release-extensions.
 assert.deepEqual(classifyCiPaths(['.github/workflows/release-cli.yml']), { ...none, desktop: true });
 assert.deepEqual(classifyCiPaths(['.github/workflows/release-plugin.yml']), { ...none, plugin: true });
 assert.deepEqual(classifyCiPaths(['plugin/relay/server.py']), { ...none, plugin: true });
+for (const path of [
+  'plugin/hermes_relay_bootstrap/_patch.py', 'plugin/voice_lab/registry.py',
+  'plugin/enhancements/registry.py', 'plugin/rendezvous/server.py',
+  'plugin/requirements.txt', 'hermes_relay_bootstrap.pth',
+]) {
+  assert.deepEqual(classifyCiPaths([path]), { ...none, plugin: true }, path);
+}
+assert.deepEqual(classifyCiPaths(['plugin/dashboard/plugin_api.py']), { ...none, dashboard: true });
 assert.deepEqual(classifyCiPaths(['plugin/dashboard/src/App.tsx']), { ...none, dashboard: true });
 assert.deepEqual(classifyCiPaths(['user-docs/index.md']), { ...none, docs: true });
 assert.deepEqual(classifyCiPaths(['scripts/package-desktop-connector.py']), { ...none, plugin: true });

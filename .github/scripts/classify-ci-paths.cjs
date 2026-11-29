@@ -22,9 +22,10 @@ function classifyCiPaths(paths) {
       '.github/workflows/approve-release-extensions.yml',
       '.github/workflows/release-cli.yml',
     ]),
-    plugin: forceAll || paths.some((path) => /^plugin\/[^/]+\.py$/.test(path)) ||
-      under(['plugin/relay/', 'plugin/tools/', 'plugin/tests/', 'relay_server/', 'hermes_relay_bootstrap/']) || exact([
-        'plugin/plugin.yaml', 'pyproject.toml', 'uv.lock',
+    plugin: forceAll || paths.some((path) =>
+      path.startsWith('plugin/') && path.endsWith('.py') && !path.startsWith('plugin/dashboard/')
+    ) || under(['plugin/relay/', 'plugin/tools/', 'plugin/tests/', 'relay_server/', 'hermes_relay_bootstrap/']) || exact([
+        'hermes_relay_bootstrap.pth', 'plugin/requirements.txt', 'plugin/plugin.yaml', 'pyproject.toml', 'uv.lock',
         'scripts/prepare-windows-connector-deployment.py', 'scripts/tests/prepare_windows_connector_deployment_test.py',
         'scripts/smoke-relay-distribution.py',
         'scripts/build-signed-windows-connector.py', 'scripts/tests/build_signed_windows_connector_test.py',
