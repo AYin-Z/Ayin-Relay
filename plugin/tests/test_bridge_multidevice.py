@@ -42,6 +42,7 @@ class _FakeSession:
     token: str
     device_name: str
     device_id: str
+    desktop_only: bool = False
     client_surface: str = "android"
     device_form_factor: str = "unknown"
     grants: dict[str, float] = field(default_factory=lambda: {"bridge": math.inf})
