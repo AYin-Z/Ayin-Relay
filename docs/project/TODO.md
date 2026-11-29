@@ -8,3 +8,11 @@
 - Add transfer progress and cancellation. Resume transfers only with fresh destination authorization and persisted ownership.
 - Verify supported-device readiness for microphone and camera and reconcile legacy screenshot and task-grant policy.
 - Audit the remaining dashboard, Hermes and phone compatibility consumers before retiring their server interfaces.
+
+## Compatibility and ownership
+
+- Confirm external use of the voice HTTP/WS surfaces, Voice Lab entry point and provider backends. Separating optional dependencies requires compatibility tests for both a minimal wheel and existing installations.
+- Obtain a product decision for continued tray and interactive CLI distribution. Before retirement, migrate CLI invocations, sign-in migration and rollback, the UI release workflow and screenshot provenance, then exercise an upgrade on Windows.
+- Obtain a hosting decision for the marketing site and the guides served from its image. Inventory published URLs, redirects and design evidence retention before archiving either site.
+- Inventory use of phone tools beyond native calendar and of the Dashboard manifest, SDK slots and buffered API. Keep tool schemas and bridge routing stable until consumer migration is verified.
+- Profile the remaining large server and realtime-agent modules by lifecycle before further extraction. Require a behavioural oracle for event order, timeout and cancellation. Verify external Hermes provider integration with its SDK available.

@@ -1,5 +1,9 @@
 # Hermes-Relay — Dev Log
 
+## 2026-11-29 — Runtime ownership and compatibility audit
+
+The architecture map links product surfaces to their interfaces, state owners, consumers and tests. The fixed-base inventory traces 305 peripheral files. Direct deletions cover 462 lines inside the inventory, with three additional stale bootstrap files outside it. Session endpoints share one policy module across both listeners. The voice route table retains the same 160 application-wide method/path entries in order. Desktop source imports are acyclic under the static scanner. The Linux build verifies the CLI, installed wheel, dashboard, documentation and marketing site. Native installation and rollout remain covered by the existing Windows verification items.
+
 ## 2026-10-20 — Android 1.19.0 and Plugin 1.13.1 published and verified
 
 Published [Hermes-Relay Android 1.19.0](https://github.com/Codename-11/hermes-relay/releases/tag/android-v1.19.0) and [Hermes-Relay Plugin 1.13.1](https://github.com/Codename-11/hermes-relay/releases/tag/server-v1.13.1) from immutable commit `da782a8d74eb6631ea2f097b3cc69c6452ec33de`. The release tree `bcc5c92def7db7d0ec9cc46167935f1133c02bff` matches the signed Android preflight exactly. CLI+UI remains 0.4.0-beta.10.
