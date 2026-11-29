@@ -61,6 +61,11 @@ jobs:
           python -m pip install uv
           uv lock --check --default-index https://pypi.org/simple
 
+      - name: Check bootstrap ownership and import boundaries
+        run: >-
+          uv run --locked --extra dev --no-install-project python -m pytest -q
+          plugin/tests/test_compat.py plugin/tests/test_native_layout_imports.py
+
       - name: Syntax check (plugin relay — canonical location)
         run: |
           python -m py_compile plugin/relay/config.py
@@ -110,9 +115,6 @@ jobs:
           # set is not enough on its own.
           pip install -e '.[connector-portal]'
           pip install pytest responses
-
-      - name: Check bootstrap ownership and import boundaries
-        run: python -m pytest -q plugin/tests/test_compat.py plugin/tests/test_native_layout_imports.py
 
       - name: Run focused Plugin tests
         run: |
