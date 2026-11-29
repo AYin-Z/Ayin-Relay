@@ -8,7 +8,6 @@ on:
       - 'desktop/**'
       - 'scripts/architecture-imports.py'
       - 'scripts/architecture-js-imports.cjs'
-      - 'scripts/tests/architecture_imports_test.py'
       - '.github/workflows/ci-desktop.yml'
 
 permissions:
@@ -43,7 +42,7 @@ jobs:
 
       - name: Check desktop module boundaries
         run: |
-          python ../scripts/tests/architecture_imports_test.py
+          python scripts/test-architecture-imports.py
           python ../scripts/architecture-imports.py --check-desktop
 
       - name: Type-check
