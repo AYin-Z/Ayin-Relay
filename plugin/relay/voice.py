@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import web
-import yaml
 
 from . import upstream_voice
 from .profile_voice import request_profile, resolve_profile_voice_scope
@@ -572,16 +571,6 @@ def _enhanced_voice_block(tts_cfg: dict[str, Any]) -> dict[str, Any] | None:
             "overrides": ["voice", "audio_tags", "language"],
         }
     return None
-
-
-def _load_hermes_voice_config(config: Any) -> dict[str, Any]:
-    path = Path(getattr(config, "hermes_config_path", "~/.hermes/config.yaml")).expanduser()
-    try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        logger.debug("Voice config: could not read Hermes config details: %s", exc)
-        return {}
-    return raw if isinstance(raw, dict) else {}
 
 
 def _merge_selected_provider_config(
