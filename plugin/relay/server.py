@@ -5420,130 +5420,23 @@ def create_app(config: RelayConfig) -> web.Application:
     app.router.add_get("/media/by-path", handle_media_by_path)
     app.router.add_get("/media/{token}", handle_media_get)
 
-    # Voice endpoints — TTS / STT bridge, bearer-auth'd by voice_auth.
-    async def _voice_transcribe(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice.handle_transcribe(request)
+    app.router.add_post("/voice/transcribe", server.voice.handle_transcribe)
+    app.router.add_post("/voice/synthesize", server.voice.handle_synthesize)
+    app.router.add_get("/voice/config", server.voice.handle_voice_config)
 
-    async def _voice_synthesize(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice.handle_synthesize(request)
-
-    async def _voice_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice.handle_voice_config(request)
-
-    async def _voice_output_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_config(request)
-
-    async def _voice_output_config_patch(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_update_config(request)
-
-    async def _voice_output_provider_options(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_provider_options(request)
-
-    async def _voice_output_provider_validate(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_provider_validate(request)
-
-    async def _voice_output_session(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_create_session(request)
-
-    async def _voice_output_ws(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_ws(request)
-
-    async def _voice_realtime_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_config(request)
-
-    async def _voice_realtime_config_patch(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_update_config(request)
-
-    async def _voice_realtime_provider_options(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_provider_options(request)
-
-    async def _voice_realtime_provider_validate(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_provider_validate(request)
-
-    async def _voice_realtime_session(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_create_session(request)
-
-    async def _voice_realtime_ws(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_ws(request)
-
-    async def _voice_realtime_agent_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_config(request)
-
-    async def _voice_realtime_agent_config_patch(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_update_config(request)
-
-    async def _voice_realtime_agent_provider_options(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_provider_options(request)
-
-    async def _voice_realtime_agent_provider_validate(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_provider_validate(request)
-
-    async def _voice_realtime_agent_session(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_create_session(request)
-
-    async def _voice_realtime_agent_ws(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_ws(request)
-
-    app.router.add_post("/voice/transcribe", _voice_transcribe)
-    app.router.add_post("/voice/synthesize", _voice_synthesize)
-    app.router.add_get("/voice/config", _voice_config)
-    app.router.add_get("/voice/output/config", _voice_output_config)
-    app.router.add_patch("/voice/output/config", _voice_output_config_patch)
-    app.router.add_get(
-        "/voice/output/providers/{provider_id}/options",
-        _voice_output_provider_options,
-    )
-    app.router.add_post(
-        "/voice/output/providers/{provider_id}/validate",
-        _voice_output_provider_validate,
-    )
-    app.router.add_post("/voice/output/session", _voice_output_session)
-    app.router.add_get("/voice/output/{session_id}", _voice_output_ws)
-    app.router.add_get("/voice/realtime/config", _voice_realtime_config)
-    app.router.add_patch("/voice/realtime/config", _voice_realtime_config_patch)
-    app.router.add_get(
-        "/voice/realtime/providers/{provider_id}/options",
-        _voice_realtime_provider_options,
-    )
-    app.router.add_post(
-        "/voice/realtime/providers/{provider_id}/validate",
-        _voice_realtime_provider_validate,
-    )
-    app.router.add_post("/voice/realtime/session", _voice_realtime_session)
-    app.router.add_get("/voice/realtime/{session_id}", _voice_realtime_ws)
-    app.router.add_get("/voice/realtime-agent/config", _voice_realtime_agent_config)
-    app.router.add_patch("/voice/realtime-agent/config", _voice_realtime_agent_config_patch)
-    app.router.add_get(
-        "/voice/realtime-agent/providers/{provider_id}/options",
-        _voice_realtime_agent_provider_options,
-    )
-    app.router.add_post(
-        "/voice/realtime-agent/providers/{provider_id}/validate",
-        _voice_realtime_agent_provider_validate,
-    )
-    app.router.add_post("/voice/realtime-agent/session", _voice_realtime_agent_session)
-    app.router.add_get("/voice/realtime-agent/{session_id}", _voice_realtime_agent_ws)
+    # All three session services expose the same route shape. Each owns its
+    # configuration, authentication and session state.
+    for prefix, service in (
+        ("/voice/output", server.voice_output),
+        ("/voice/realtime", server.realtime_voice),
+        ("/voice/realtime-agent", server.realtime_agent),
+    ):
+        app.router.add_get(f"{prefix}/config", service.handle_config)
+        app.router.add_patch(f"{prefix}/config", service.handle_update_config)
+        app.router.add_get(f"{prefix}/providers/{{provider_id}}/options", service.handle_provider_options)
+        app.router.add_post(f"{prefix}/providers/{{provider_id}}/validate", service.handle_provider_validate)
+        app.router.add_post(f"{prefix}/session", service.handle_create_session)
+        app.router.add_get(f"{prefix}/{{session_id}}", service.handle_ws)
 
     # === PHASE3-bridge-server: bridge HTTP routes ===
     # 14 endpoints mirrored from the legacy standalone relay on port 8766.
