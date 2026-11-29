@@ -39,7 +39,7 @@ DASH_PACKAGE="plugin/dashboard/package.json"
 DASH_LOCK="plugin/dashboard/package-lock.json"
 VERSION_CHECK="scripts/check-plugin-version-sync.py"
 
-for f in "$PYPROJECT" "$INITPY" "$PLUGIN_YAML" "$DASH_MANIFEST" "$DASH_PACKAGE" "$DASH_LOCK" "$VERSION_CHECK"; do
+for f in uv.lock "$PYPROJECT" "$INITPY" "$PLUGIN_YAML" "$DASH_MANIFEST" "$DASH_PACKAGE" "$DASH_LOCK" "$VERSION_CHECK"; do
     [ -f "$f" ] || { echo "  [x] missing $f - are you in the repo root?" >&2; exit 1; }
 done
 
@@ -61,16 +61,19 @@ echo "    plugin/relay version:  $OLD_INIT -> $NEW_VERSION"
 echo "    plugin + dashboard:    $OLD_PY -> $NEW_VERSION"
 echo ""
 
-python - "$NEW_VERSION" <<'PY'
+python - "$NEW_VERSION" "$VERSION_CHECK" uv.lock "$PYPROJECT" "$INITPY" "$PLUGIN_YAML" "$DASH_MANIFEST" "$DASH_PACKAGE" "$DASH_LOCK" <<'PY'
 from __future__ import annotations
 
 import json
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
-new_version = sys.argv[1]
-root = pathlib.Path(".")
+new_version, version_check, *paths = sys.argv[1:]
+checkout = pathlib.Path.cwd()
 
 
 def replace_regex(path: str, pattern: str, replacement: str) -> None:
@@ -91,16 +94,39 @@ def update_json_version(path: str, *, package_lock: bool = False) -> None:
     file_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-replace_regex("pyproject.toml", r'^version *= *"[^"]*"', f'version = "{new_version}"')
-replace_regex("plugin/relay/__init__.py", r'^__version__ *= *"[^"]*"', f'__version__ = "{new_version}"')
-replace_regex("plugin/plugin.yaml", r"^version:\s*[^\s#]+", f"version: {new_version}")
-update_json_version("plugin/dashboard/manifest.json")
-update_json_version("plugin/dashboard/package.json")
-update_json_version("plugin/dashboard/package-lock.json", package_lock=True)
+# Validate the complete candidate before replacing any tracked file.
+with tempfile.TemporaryDirectory(prefix=".release-prep-", dir=checkout) as scratch:
+    root = pathlib.Path(scratch) / "candidate"
+    backup = pathlib.Path(scratch) / "original"
+    for name in [*paths, version_check]:
+        for folder in (root, backup):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / name, folder / name)
+
+    replace_regex("pyproject.toml", r'^version *= *"[^"]*"', f'version = "{new_version}"')
+    replace_regex("plugin/relay/__init__.py", r'^__version__ *= *"[^"]*"', f'__version__ = "{new_version}"')
+    replace_regex("plugin/plugin.yaml", r"^version:\s*[^\s#]+", f"version: {new_version}")
+    update_json_version("plugin/dashboard/manifest.json")
+    update_json_version("plugin/dashboard/package.json")
+    update_json_version("plugin/dashboard/package-lock.json", package_lock=True)
+
+    subprocess.run(["uv", "lock", "--default-index", "https://pypi.org/simple",
+                    "--project", str(root)], cwd=root, check=True)
+    subprocess.run([sys.executable, version_check, "--expect", new_version], cwd=root, check=True)
+    if any((checkout / name).read_bytes() != (backup / name).read_bytes() for name in paths):
+        raise SystemExit("Release metadata changed during preparation. Retry from the current files.")
+    replaced = []
+    try:
+        for name in paths:
+            (root / name).replace(checkout / name)
+            replaced.append(name)
+    except BaseException:
+        for name in reversed(replaced):
+            (backup / name).replace(checkout / name)
+        raise
+
 PY
 
-uv lock --default-index https://pypi.org/simple
-python "$VERSION_CHECK" --expect "$NEW_VERSION"
 
 echo "  [ok] Plugin version is now $NEW_VERSION"
 echo ""

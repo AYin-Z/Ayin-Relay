@@ -31,7 +31,7 @@ function classifyCiPaths(paths) {
         'scripts/smoke-relay-distribution.py',
         'scripts/build-signed-windows-connector.py', 'scripts/tests/build_signed_windows_connector_test.py',
         'scripts/package-desktop-connector.py', 'scripts/tests/package_desktop_connector_test.py', 'scripts/check-plugin-version-sync.py',
-        'scripts/check-server-version-sync.py', 'scripts/bump-plugin-version.sh',
+        'scripts/check-server-version-sync.py', 'scripts/bump-plugin-version.sh', 'scripts/tests/bump_plugin_version_test.py',
         'scripts/bump-server-version.sh', '.github/workflows/ci-plugin.yml',
         '.github/workflows/approve-release-extensions.yml',
         '.github/workflows/release-plugin.yml',

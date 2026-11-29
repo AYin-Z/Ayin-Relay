@@ -31,6 +31,7 @@ on:
       - "scripts/check-plugin-version-sync.py"
       - "scripts/check-server-version-sync.py"
       - "scripts/bump-plugin-version.sh"
+      - "scripts/tests/bump_plugin_version_test.py"
       - "scripts/bump-server-version.sh"
       - ".github/workflows/ci-plugin.yml"
 
@@ -60,6 +61,7 @@ jobs:
         run: |
           python -m pip install uv
           uv lock --check --default-index https://pypi.org/simple
+          python scripts/tests/bump_plugin_version_test.py
 
       - name: Check bootstrap ownership and import boundaries
         run: |
