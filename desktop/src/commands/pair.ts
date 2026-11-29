@@ -10,7 +10,7 @@
 //       one, record its role in the stored session so `status` / banner
 //       render "Paired via LAN / Tailscale / Public" correctly).
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { desktopRelayIdentity } from '../deviceIdentity.js'
 import { formatError } from '../lib/hints.js'
 import { SYMBOLS, theme as makeTheme } from '../lib/theme.js'

@@ -48,6 +48,43 @@ def _runtime_python_files() -> list[Path]:
     return files
 
 
+class ServiceImportBoundaryTest(unittest.TestCase):
+    def test_package_and_config_imports_defer_service_construction(self) -> None:
+        script = """
+import sys
+import relay_server
+from types import SimpleNamespace
+from plugin.relay.config import RelayConfig
+from plugin.relay.secure_proxy import create_secure_proxy_app
+create_secure_proxy_app(SimpleNamespace(config=RelayConfig()))
+assert "plugin.relay.server" not in sys.modules
+assert "plugin.relay.realtime_agent.broker" not in sys.modules
+from plugin.relay import create_app, main, server
+assert relay_server.main is main is server.main
+assert relay_server.create_app is create_app is server.create_app
+"""
+        subprocess.run([sys.executable, "-c", script], check=True, cwd=PLUGIN_DIR.parent)
+
+    def test_module_entry_points_load_environment_before_server_import(self) -> None:
+        script = """
+import runpy
+import sys
+from types import SimpleNamespace
+from plugin.relay import _env_bootstrap
+def load_env():
+    assert "plugin.relay.server" not in sys.modules
+    sys.modules["plugin.relay.server"] = SimpleNamespace(main=lambda: print("ready"))
+_env_bootstrap.load_hermes_env = load_env
+runpy.run_module(sys.argv[1], run_name="__main__")
+"""
+        for package in ("plugin.relay", "relay_server"):
+            with self.subTest(package=package):
+                output = subprocess.check_output(
+                    [sys.executable, "-c", script, package], text=True, cwd=PLUGIN_DIR.parent
+                )
+                self.assertEqual(output.strip(), "ready")
+
+
 class AbsolutePluginImportGuardTest(unittest.TestCase):
     """No runtime module may import the top-level ``plugin`` package."""
 

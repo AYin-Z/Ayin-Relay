@@ -18,6 +18,7 @@ such as **[CLAUDE.md](CLAUDE.md)** import this file instead of duplicating
 policy. They do not redefine the branch, release, hotfix, or verification
 contract here and in `RELEASE.md`.
 
+- Module ownership, dependency graph and change boundaries → [architecture map](docs/architecture-map.md)
 - Release process → **[RELEASE.md](RELEASE.md)**
 - Contributor setup → **[CONTRIBUTING.md](CONTRIBUTING.md)**
 - Follow-ups / deferred work / known gaps → **[docs/project/TODO.md](docs/project/TODO.md)** (the single home for "what's next" — never DEVLOG, never scattered code comments)

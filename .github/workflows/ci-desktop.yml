@@ -6,6 +6,8 @@ on:
     branches: [main, dev]
     paths:
       - 'desktop/**'
+      - 'scripts/architecture-imports.py'
+      - 'scripts/architecture-js-imports.cjs'
       - '.github/workflows/ci-desktop.yml'
 
 permissions:
@@ -37,6 +39,11 @@ jobs:
 
       - name: Verify CLI and tray versions are synchronized
         run: npm run check:version-sync
+
+      - name: Check desktop module boundaries
+        run: |
+          python scripts/test-architecture-imports.py
+          python ../scripts/architecture-imports.py --check-desktop
 
       - name: Type-check
         run: npm run type-check

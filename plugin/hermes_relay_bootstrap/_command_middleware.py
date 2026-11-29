@@ -37,7 +37,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("hermes_relay_bootstrap._command_middleware")
 
 _INTERCEPTED_PATHS = frozenset({"/v1/chat/completions", "/v1/runs"})
 

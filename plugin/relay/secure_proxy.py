@@ -26,6 +26,12 @@ import aiohttp
 from aiohttp import web
 
 from . import __version__
+from .session_api import (
+    handle_sessions_extend,
+    handle_sessions_list,
+    handle_sessions_revoke,
+    require_bearer_session,
+)
 
 if TYPE_CHECKING:
     from .server import RelayServer
@@ -571,14 +577,6 @@ async def _proxy_websocket(
 
 
 def create_secure_proxy_app(server: "RelayServer") -> web.Application:
-    # Imported at app creation because server imports this module for startup.
-    from .server import (
-        _require_bearer_session,
-        handle_sessions_extend,
-        handle_sessions_list,
-        handle_sessions_revoke,
-    )
-
     app = web.Application(client_max_size=16 * 1024 * 1024)
     app["server"] = server
     api_base = _loopback_http_base(server.config.webapi_url, "API")
@@ -716,7 +714,7 @@ def create_secure_proxy_app(server: "RelayServer") -> web.Application:
     async def relay_sessions(request: web.Request) -> web.Response:
         # Secure Link is remote ingress even when Reach connects on loopback.
         # Never inherit the co-hosted Dashboard's no-bearer operator shortcut.
-        _require_bearer_session(request)
+        require_bearer_session(request)
         if request.method == "DELETE":
             return await handle_sessions_revoke(request)
         if request.method == "PATCH":

@@ -1117,18 +1117,6 @@ class VoiceLabTextualApp(App):
     def _toggle_label(label: str, enabled: bool) -> str:
         return f"{label}:{'on' if enabled else 'off'}"
 
-    def _provider_button_label(self) -> str:
-        try:
-            name = self.registry.info(self.config.provider_id).name
-        except KeyError:
-            name = self.config.provider_id
-        return f"Provider: {name} ({self.config.provider_id})"
-
-    @staticmethod
-    def _value_button_label(label: str, value: str, key: str) -> str:
-        return f"{label}: {value}  {key}"
-
-
 def run_textual_tui_session(*, registry: ProviderRegistry, config: TuiSessionConfig) -> int:
     app = VoiceLabTextualApp(registry=registry, config=config)
     result = app.run()

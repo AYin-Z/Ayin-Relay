@@ -34,13 +34,36 @@ local UX removal before the package and `.pth` hook can disappear entirely.
 
 from __future__ import annotations
 
-import logging
+from hashlib import sha256
+from importlib import import_module
+from pathlib import Path
 import sys
 
-logger = logging.getLogger(__name__)
 
-# Import and install the meta_path finder. Kept in a sub-module so this file
-# stays tiny and the actual patch logic is easy to audit / disable.
-from . import _patch  # noqa: E402
+_CHILDREN = ("_patch", "_handlers", "_command_middleware")
 
-_patch.install_finder()
+
+def _alias_as(name: str) -> None:
+    for child in _CHILDREN:
+        sys.modules[f"{name}.{child}"] = getattr(_owner, child)
+    sys.modules[name] = _owner
+
+
+# A managed .pth executes this file by absolute path, replacing its synthetic
+# entry on each run. Keep the implementation and relative imports anchored to
+# the physical installation, even when multiple host loaders share a process.
+_source = str(Path(__file__).resolve()).encode("utf-8", "surrogatepass")
+_identity = "_hermes_relay_bootstrap_" + sha256(_source).hexdigest()
+_current = sys.modules[__name__]
+_owner = sys.modules.setdefault(_identity, _current)
+if _owner is _current:
+    try:
+        for _child in _CHILDREN:
+            import_module(f"{_identity}.{_child}")
+        _owner._patch.install_finder()
+    except BaseException:
+        for _child in _CHILDREN:
+            sys.modules.pop(f"{_identity}.{_child}", None)
+        sys.modules.pop(_identity, None)
+        raise
+_alias_as(__name__)

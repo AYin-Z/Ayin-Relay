@@ -107,6 +107,12 @@ from .model_capabilities import (
 )
 from .provider_usage import collect_provider_usage, resolve_profile_home
 from .qr_sign import load_or_create_secret
+from .session_api import (
+    handle_sessions_extend,
+    handle_sessions_list,
+    handle_sessions_revoke,
+    require_bearer_session,
+)
 from .session_store import read_phone_threads
 from .voice import VoiceHandler
 from .voice_output import VoiceOutputHandler
@@ -315,6 +321,34 @@ class RelayServer:
     @property
     def client_count(self) -> int:
         return len(self._clients)
+
+    async def revoke_session(self, target: Session) -> None:
+        """Revoke persisted authorization and retire its live connections."""
+        self.sessions.revoke_session(target.token)
+        # Revocation ends already-connected Relay sockets as well as preventing
+        # future authentication. This does not enforce the Android supervised
+        # policy; it revokes the ordinary paired Relay session that reported it.
+        revoked_sockets = [
+            ws for ws, token in self._clients.items() if token == target.token
+        ]
+        for ws in revoked_sockets:
+            if not ws.closed:
+                await ws.close(
+                    code=aiohttp.WSCloseCode.POLICY_VIOLATION,
+                    message=b"Relay session revoked",
+                )
+        route_credential_id = credential_id_for(target.token)
+        self.secure_link_route_credentials.pop(route_credential_id, None)
+        if self.secure_link_connector is not None:
+            try:
+                await self.secure_link_connector.revoke_route(
+                    credential_id=route_credential_id
+                )
+            except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError) as exc:
+                # Session revocation remains authoritative locally. Broker expiry
+                # bounds the residual route, while reconnect cannot authenticate
+                # with the revoked Relay session even if the broker is offline.
+                logger.warning("Secure Link broker route revoke deferred: %s", exc)
 
     async def close(self) -> None:
         """Shut down all channel handlers and close client connections."""
@@ -1017,71 +1051,7 @@ async def handle_pairing_approve(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "code": code.upper()})
 
 
-# ── Sessions handlers ───────────────────────────────────────────────────────
-
-
-def _session_to_dict(session: Session, current_token: str | None) -> dict[str, Any]:
-    """Serialize a :class:`Session` for the ``GET /sessions`` response.
-
-    ``math.inf`` expiries serialize as JSON ``null`` (phones render null
-    as "never expires"). The full token value is NEVER included — only
-    ``token_prefix`` (first 8 chars) — so a phone holding auth for its
-    own session cannot exfiltrate another phone's credentials.
-    """
-    def _norm(ts: float) -> float | None:
-        return None if math.isinf(ts) else ts
-
-    grants_out = {k: _norm(v) for k, v in session.grants.items()}
-    payload = {
-        "token_prefix": session.token[:8],
-        "device_name": session.device_name,
-        "device_id": session.device_id,
-        "desktop_only": session.desktop_only,
-        "created_at": session.created_at,
-        "first_seen": session.first_seen,
-        "last_seen": session.last_seen,
-        "expires_at": _norm(session.expires_at),
-        "grants": grants_out,
-        "transport_hint": session.transport_hint,
-        "client_surface": session.client_surface,
-        "device_form_factor": session.device_form_factor,
-        "device_model": session.device_model,
-        "device_platform": session.device_platform,
-        "is_current": current_token is not None and session.token == current_token,
-    }
-    if session.supervised_mode.active:
-        payload["supervised_mode"] = session.supervised_mode.to_public_dict()
-    return payload
-
-
-def _require_bearer_session(
-    request: web.Request,
-) -> tuple[RelayServer, Session]:
-    """Validate ``Authorization: Bearer <token>`` and return the session.
-
-    Raises :class:`aiohttp.web.HTTPUnauthorized` on any failure. Callers
-    get back the :class:`RelayServer` instance for convenience.
-    """
-    auth_header = request.headers.get("Authorization", "")
-    if not auth_header.startswith("Bearer "):
-        raise web.HTTPUnauthorized(
-            text="Authorization: Bearer <session_token> required",
-        )
-    bearer = auth_header[len("Bearer ") :].strip()
-    if not bearer:
-        raise web.HTTPUnauthorized(text="empty bearer token")
-
-    server: RelayServer = request.app["server"]
-    session = server.sessions.get_session(bearer)
-    if session is None:
-        logger.info(
-            "Sessions API: rejected invalid bearer from %s",
-            request.remote or "unknown",
-        )
-        raise web.HTTPUnauthorized(text="invalid or expired session token")
-    if session.desktop_only:
-        raise web.HTTPForbidden(text="Desktop connector credentials cannot manage server resources")
-    return server, session
+# ── Operator endpoints ───────────────────────────────────────────────────────
 
 
 def _require_loopback(request: web.Request) -> None:
@@ -1161,256 +1131,9 @@ async def handle_connector_invite(request: web.Request) -> web.Response:
     return web.json_response(grant, headers={"Cache-Control": "no-store"})
 
 
-async def handle_sessions_list(request: web.Request) -> web.Response:
-    """List all paired devices.
-
-    GET /sessions
-      → 200 {"sessions": [...]}
-      → 401 missing/invalid bearer
-    """
-    # Loopback-without-bearer branch — used by the co-hosted dashboard
-    # plugin to enumerate paired devices without minting a bearer. The
-    # response omits the is_current highlight (there is no calling
-    # session). Bearer-authenticated callers fall through to the
-    # existing code path below.
-    is_loopback = request.remote in ("127.0.0.1", "::1")
-    if is_loopback and not request.headers.get("Authorization"):
-        server: RelayServer = request.app["server"]
-        entries = [
-            _session_to_dict(s, None) for s in server.sessions.list_sessions()
-        ]
-        entries.sort(key=lambda e: e["last_seen"], reverse=True)
-        return web.json_response({"sessions": entries})
-
-    server, current_session = _require_bearer_session(request)
-    entries = [
-        _session_to_dict(s, current_session.token)
-        for s in server.sessions.list_sessions()
-    ]
-    # Stable ordering: most-recent-first.
-    entries.sort(key=lambda e: e["last_seen"], reverse=True)
-    return web.json_response({"sessions": entries})
-
-
-async def handle_sessions_revoke(request: web.Request) -> web.Response:
-    """Revoke a paired device by token prefix.
-
-    DELETE /sessions/{token_prefix}
-      → 200 {"ok": true, "revoked": "abc12345"}
-      → 401 missing/invalid bearer
-      → 404 no match
-      → 409 multiple matches — caller should retry with more chars
-    """
-    # Loopback-without-bearer branch — co-hosted dashboard plugin revokes
-    # sessions on behalf of the operator without minting its own bearer.
-    is_loopback = request.remote in ("127.0.0.1", "::1")
-    if is_loopback and not request.headers.get("Authorization"):
-        server: RelayServer = request.app["server"]
-        current_token: str | None = None
-    else:
-        server, current_session = _require_bearer_session(request)
-        current_token = current_session.token
-
-    prefix = request.match_info.get("token_prefix", "").strip()
-    if not prefix:
-        return web.json_response(
-            {"ok": False, "error": "missing token_prefix"}, status=400
-        )
-
-    matches = server.sessions.find_by_prefix(prefix)
-    if len(matches) == 0:
-        raise web.HTTPNotFound(text=f"no session matches prefix {prefix!r}")
-    if len(matches) > 1:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": (
-                    f"{len(matches)} sessions match prefix {prefix!r} — "
-                    "retry with more characters"
-                ),
-            },
-            status=409,
-        )
-
-    target = matches[0]
-    revoked_self = current_token is not None and target.token == current_token
-    server.sessions.revoke_session(target.token)
-    # Revocation ends already-connected Relay sockets as well as preventing
-    # future authentication. This does not enforce the Android supervised
-    # policy; it revokes the ordinary paired Relay session that reported it.
-    revoked_sockets = [
-        ws for ws, token in server._clients.items() if token == target.token
-    ]
-    for ws in revoked_sockets:
-        if not ws.closed:
-            await ws.close(
-                code=aiohttp.WSCloseCode.POLICY_VIOLATION,
-                message=b"Relay session revoked",
-            )
-    route_credential_id = credential_id_for(target.token)
-    server.secure_link_route_credentials.pop(route_credential_id, None)
-    if server.secure_link_connector is not None:
-        try:
-            await server.secure_link_connector.revoke_route(
-                credential_id=route_credential_id
-            )
-        except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError) as exc:
-            # Session revocation remains authoritative locally. Broker expiry
-            # bounds the residual route, while reconnect cannot authenticate
-            # with the revoked Relay session even if the broker is offline.
-            logger.warning("Secure Link broker route revoke deferred: %s", exc)
-    logger.info(
-        "Revoked session %s... (%s)%s",
-        target.token[:8],
-        target.device_name,
-        " [self]" if revoked_self else "",
-    )
-    return web.json_response(
-        {
-            "ok": True,
-            "revoked": target.token[:8],
-            "revoked_self": revoked_self,
-        }
-    )
-
-
-async def handle_sessions_extend(request: web.Request) -> web.Response:
-    """Reduce the calling device's session TTL and/or channel grants.
-
-    A normal Relay bearer is session identity, not session-management
-    authority.  It may reduce only its own live policy.  Extending a
-    lifetime, adding or lengthening a grant, or changing another session
-    requires a fresh operator-approved pairing flow.
-
-    PATCH /sessions/{token_prefix}
-      Body: {"ttl_seconds": 300}                  # shorten only
-           | {"grants": {"terminal": 60}}         # reduce grants
-           | {"ttl_seconds": 300, "grants": {...}}  # both
-      → 200 {"ok": true, "expires_at": ..., "grants": {...}}
-      → 400 missing/invalid body or no fields provided
-      → 401 missing/invalid bearer
-      → 404 prefix doesn't match any active session
-      → 403 cross-session target or policy expansion
-      → 409 prefix matches multiple sessions
-    """
-    server, current_session = _require_bearer_session(request)
-    prefix = request.match_info.get("token_prefix", "").strip()
-    if not prefix:
-        return web.json_response(
-            {"ok": False, "error": "missing token_prefix"}, status=400
-        )
-
-    try:
-        body = await request.json()
-    except (json.JSONDecodeError, ValueError):
-        return web.json_response(
-            {"ok": False, "error": "invalid JSON body"}, status=400
-        )
-    if not isinstance(body, dict):
-        return web.json_response(
-            {"ok": False, "error": "body must be a JSON object"}, status=400
-        )
-
-    ttl_seconds = body.get("ttl_seconds")
-    grants = body.get("grants")
-
-    if ttl_seconds is None and grants is None:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": "must provide at least one of 'ttl_seconds' or 'grants'",
-            },
-            status=400,
-        )
-
-    if ttl_seconds is not None:
-        if not isinstance(ttl_seconds, int) or ttl_seconds < 0:
-            return web.json_response(
-                {
-                    "ok": False,
-                    "error": "'ttl_seconds' must be a non-negative integer (0 = never expire)",
-                },
-                status=400,
-            )
-    if grants is not None:
-        if not isinstance(grants, dict):
-            return web.json_response(
-                {"ok": False, "error": "'grants' must be an object"}, status=400
-            )
-        for k, v in grants.items():
-            if (
-                not isinstance(k, str)
-                or not isinstance(v, (int, float))
-                or not math.isfinite(v)
-                or v < 0
-            ):
-                return web.json_response(
-                    {
-                        "ok": False,
-                        "error": (
-                            "'grants' must map string channel names to "
-                            "non-negative numeric seconds-from-now values"
-                        ),
-                    },
-                    status=400,
-                )
-
-    matches = server.sessions.find_by_prefix(prefix)
-    if len(matches) == 0:
-        raise web.HTTPNotFound(text=f"no session matches prefix {prefix!r}")
-    if len(matches) > 1:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": (
-                    f"{len(matches)} sessions match prefix {prefix!r} — "
-                    "retry with more characters"
-                ),
-            },
-            status=409,
-        )
-
-    target = matches[0]
-    if not secrets.compare_digest(target.token, current_session.token):
-        raise web.HTTPForbidden(text="cannot modify another session")
-
-    try:
-        updated = server.sessions.reduce_session_policy(
-            target.token,
-            ttl_seconds=ttl_seconds,
-            grants=grants,
-        )
-    except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
-    except PermissionError as exc:
-        raise web.HTTPForbidden(text=str(exc)) from exc
-    if updated is None:
-        # Raced with expiry or revocation between find_by_prefix and update.
-        raise web.HTTPNotFound(text="session vanished mid-update, retry")
-
-    logger.info(
-        "Reduced session policy %s... (%s) [self]",
-        target.token[:8],
-        target.device_name,
-    )
-    return web.json_response(
-        {
-            "ok": True,
-            "token_prefix": target.token[:8],
-            "expires_at": (
-                None if math.isinf(updated.expires_at) else updated.expires_at
-            ),
-            "grants": {
-                k: (None if math.isinf(v) else v)
-                for k, v in updated.grants.items()
-            },
-        }
-    )
-
-
 async def handle_provider_usage(request: web.Request) -> web.Response:
     """Return provider-neutral account usage to an authenticated paired device."""
-    _require_bearer_session(request)
+    require_bearer_session(request)
     server: RelayServer = request.app["server"]
     if not server.config.provider_usage_enabled:
         raise web.HTTPNotFound(text="provider usage is not enabled on this host")
@@ -1802,7 +1525,7 @@ async def handle_desktop_dispatch(request: web.Request) -> web.Response:
     if auth_header.startswith("Bearer "):
         # A supplied bearer must validate; never downgrade a bad credential to
         # loopback trust. This yields the real paired requester device.
-        _server, authenticated_session = _require_bearer_session(request)
+        _server, authenticated_session = require_bearer_session(request)
         requester_device_id = authenticated_session.device_id or None
     elif chat_session_id:
         # Standard plugin calls are loopback-only. Bind their principal to the
@@ -1964,7 +1687,7 @@ async def handle_clipboard_inbox(request: web.Request) -> web.Response:
     Bearer-protected so a random LAN host can't fill the inbox; only a
     paired client with a valid session token can stage paste data.
     """
-    server, _session = _require_bearer_session(request)
+    server, _session = require_bearer_session(request)
     del server  # acknowledged; we don't need the server reference for inbox
 
     try:
@@ -2231,7 +1954,7 @@ async def handle_media_upload(request: web.Request) -> web.Response:
       → 401 missing/invalid bearer
       → 413 file too large (over MediaRegistry.max_size_bytes)
     """
-    server, _session = _require_bearer_session(request)
+    server, _session = require_bearer_session(request)
 
     content_type = request.content_type or ""
     if not content_type.startswith("multipart/"):
@@ -2360,7 +2083,7 @@ async def handle_media_get(request: web.Request) -> web.StreamResponse:
       → 401 missing/invalid bearer
       → 404 token not found / expired
     """
-    server, _session = _require_bearer_session(request)
+    server, _session = require_bearer_session(request)
 
     token = request.match_info["token"]
     entry = await server.media.get(token)
@@ -2454,7 +2177,7 @@ async def handle_media_by_path(request: web.Request) -> web.StreamResponse:
     sensitivity bit (if any) must ride the query string. When truthy the
     response carries ``X-Media-Sensitive: 1``. Absent → not sensitive.
     """
-    server, _session = _require_bearer_session(request)
+    server, _session = require_bearer_session(request)
 
     path = request.query.get("path", "").strip()
     if not path:
@@ -2570,7 +2293,7 @@ async def _bridge_dispatch(
     path: str,
 ) -> web.Response:
     """Forward an HTTP request to an Android bridge device."""
-    server, session = _require_bearer_session(request)
+    server, session = require_bearer_session(request)
     if session.channel_is_expired("bridge"):
         raise web.HTTPForbidden(text="active bridge grant required")
     method = request.method  # GET or POST
@@ -3001,7 +2724,7 @@ async def handle_relay_info(request: web.Request) -> web.Response:
     ):
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     from ..gateway_diagnostics import assess_gateway_heartbeat, assess_gateway_prior_exit
     from ..profiles import discover_profile_configs, relay_state
@@ -3061,7 +2784,7 @@ async def handle_model_capabilities(request: web.Request) -> web.Response:
     ):
         server: RelayServer = request.app["server"]
     else:
-        server, session = _require_bearer_session(request)
+        server, session = require_bearer_session(request)
         if session.channel_is_expired("chat"):
             raise web.HTTPForbidden(text="chat grant required")
 
@@ -3273,7 +2996,7 @@ async def handle_image_activity(request: web.Request) -> web.Response:
     tool lifecycle events when tool progress is disabled. The paired phone
     polls it only while a Standard Gateway turn is active.
     """
-    server, session = _require_bearer_session(request)
+    server, session = require_bearer_session(request)
     if session.channel_is_expired("chat"):
         raise web.HTTPForbidden(text="chat grant required")
 
@@ -3365,7 +3088,7 @@ async def handle_profile_avatar(request: web.Request) -> web.StreamResponse:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     home = _resolve_profile_home(server, name)
@@ -3497,7 +3220,7 @@ async def handle_profile_config(request: web.Request) -> web.Response:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     if not name:
@@ -3580,7 +3303,7 @@ async def handle_profile_skills(request: web.Request) -> web.Response:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     if not name:
@@ -3698,7 +3421,7 @@ async def handle_profile_soul(request: web.Request) -> web.Response:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     if not name:
@@ -3772,7 +3495,7 @@ async def handle_profile_memory(request: web.Request) -> web.Response:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     if not name:
@@ -3978,7 +3701,7 @@ async def handle_profile_soul_put(request: web.Request) -> web.Response:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     if not name:
@@ -4095,7 +3818,7 @@ async def handle_profile_memory_put(request: web.Request) -> web.Response:
     if is_loopback:
         server: RelayServer = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     name = request.match_info.get("name", "").strip()
     if not name:
@@ -4369,7 +4092,7 @@ async def handle_notifications_recent(request: web.Request) -> web.Response:
     if is_loopback:
         server = request.app["server"]
     else:
-        server, _session = _require_bearer_session(request)
+        server, _session = require_bearer_session(request)
 
     raw_limit = request.query.get("limit", "20")
     try:
@@ -4532,7 +4255,7 @@ async def handle_phone_threads(request: web.Request) -> web.Response:
     remote = request.remote or ""
     is_loopback = remote in ("127.0.0.1", "::1")
     if not is_loopback:
-        _server, _session = _require_bearer_session(request)
+        _server, _session = require_bearer_session(request)
     return web.json_response({"threads": read_phone_threads()})
 
 
@@ -4564,7 +4287,7 @@ async def handle_relay_update_check(request: web.Request) -> web.Response:
     remote = request.remote or ""
     is_loopback = remote in ("127.0.0.1", "::1")
     if not is_loopback:
-        _server, _session = _require_bearer_session(request)
+        _server, _session = require_bearer_session(request)
 
     force = request.query.get("refresh", "").strip().lower() in ("1", "true", "yes")
     now = time.monotonic()
@@ -4594,7 +4317,7 @@ async def handle_context_injected(request: web.Request) -> web.Response:
     is_loopback = remote in ("127.0.0.1", "::1")
 
     if not is_loopback:
-        _server, _session = _require_bearer_session(request)
+        _server, _session = require_bearer_session(request)
 
     return web.json_response(injected_context_payload())
 
@@ -5420,130 +5143,23 @@ def create_app(config: RelayConfig) -> web.Application:
     app.router.add_get("/media/by-path", handle_media_by_path)
     app.router.add_get("/media/{token}", handle_media_get)
 
-    # Voice endpoints — TTS / STT bridge, bearer-auth'd by voice_auth.
-    async def _voice_transcribe(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice.handle_transcribe(request)
+    app.router.add_post("/voice/transcribe", server.voice.handle_transcribe)
+    app.router.add_post("/voice/synthesize", server.voice.handle_synthesize)
+    app.router.add_get("/voice/config", server.voice.handle_voice_config)
 
-    async def _voice_synthesize(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice.handle_synthesize(request)
-
-    async def _voice_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice.handle_voice_config(request)
-
-    async def _voice_output_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_config(request)
-
-    async def _voice_output_config_patch(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_update_config(request)
-
-    async def _voice_output_provider_options(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_provider_options(request)
-
-    async def _voice_output_provider_validate(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_provider_validate(request)
-
-    async def _voice_output_session(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_create_session(request)
-
-    async def _voice_output_ws(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.voice_output.handle_ws(request)
-
-    async def _voice_realtime_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_config(request)
-
-    async def _voice_realtime_config_patch(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_update_config(request)
-
-    async def _voice_realtime_provider_options(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_provider_options(request)
-
-    async def _voice_realtime_provider_validate(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_provider_validate(request)
-
-    async def _voice_realtime_session(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_create_session(request)
-
-    async def _voice_realtime_ws(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_voice.handle_ws(request)
-
-    async def _voice_realtime_agent_config(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_config(request)
-
-    async def _voice_realtime_agent_config_patch(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_update_config(request)
-
-    async def _voice_realtime_agent_provider_options(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_provider_options(request)
-
-    async def _voice_realtime_agent_provider_validate(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_provider_validate(request)
-
-    async def _voice_realtime_agent_session(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_create_session(request)
-
-    async def _voice_realtime_agent_ws(request: web.Request) -> web.StreamResponse:
-        s: RelayServer = request.app["server"]
-        return await s.realtime_agent.handle_ws(request)
-
-    app.router.add_post("/voice/transcribe", _voice_transcribe)
-    app.router.add_post("/voice/synthesize", _voice_synthesize)
-    app.router.add_get("/voice/config", _voice_config)
-    app.router.add_get("/voice/output/config", _voice_output_config)
-    app.router.add_patch("/voice/output/config", _voice_output_config_patch)
-    app.router.add_get(
-        "/voice/output/providers/{provider_id}/options",
-        _voice_output_provider_options,
-    )
-    app.router.add_post(
-        "/voice/output/providers/{provider_id}/validate",
-        _voice_output_provider_validate,
-    )
-    app.router.add_post("/voice/output/session", _voice_output_session)
-    app.router.add_get("/voice/output/{session_id}", _voice_output_ws)
-    app.router.add_get("/voice/realtime/config", _voice_realtime_config)
-    app.router.add_patch("/voice/realtime/config", _voice_realtime_config_patch)
-    app.router.add_get(
-        "/voice/realtime/providers/{provider_id}/options",
-        _voice_realtime_provider_options,
-    )
-    app.router.add_post(
-        "/voice/realtime/providers/{provider_id}/validate",
-        _voice_realtime_provider_validate,
-    )
-    app.router.add_post("/voice/realtime/session", _voice_realtime_session)
-    app.router.add_get("/voice/realtime/{session_id}", _voice_realtime_ws)
-    app.router.add_get("/voice/realtime-agent/config", _voice_realtime_agent_config)
-    app.router.add_patch("/voice/realtime-agent/config", _voice_realtime_agent_config_patch)
-    app.router.add_get(
-        "/voice/realtime-agent/providers/{provider_id}/options",
-        _voice_realtime_agent_provider_options,
-    )
-    app.router.add_post(
-        "/voice/realtime-agent/providers/{provider_id}/validate",
-        _voice_realtime_agent_provider_validate,
-    )
-    app.router.add_post("/voice/realtime-agent/session", _voice_realtime_agent_session)
-    app.router.add_get("/voice/realtime-agent/{session_id}", _voice_realtime_agent_ws)
+    # All three session services expose the same route shape. Each owns its
+    # configuration, authentication and session state.
+    for prefix, service in (
+        ("/voice/output", server.voice_output),
+        ("/voice/realtime", server.realtime_voice),
+        ("/voice/realtime-agent", server.realtime_agent),
+    ):
+        app.router.add_get(f"{prefix}/config", service.handle_config)
+        app.router.add_patch(f"{prefix}/config", service.handle_update_config)
+        app.router.add_get(f"{prefix}/providers/{{provider_id}}/options", service.handle_provider_options)
+        app.router.add_post(f"{prefix}/providers/{{provider_id}}/validate", service.handle_provider_validate)
+        app.router.add_post(f"{prefix}/session", service.handle_create_session)
+        app.router.add_get(f"{prefix}/{{session_id}}", service.handle_ws)
 
     # === PHASE3-bridge-server: bridge HTTP routes ===
     # 14 endpoints mirrored from the legacy standalone relay on port 8766.

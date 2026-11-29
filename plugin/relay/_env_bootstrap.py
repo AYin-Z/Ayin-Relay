@@ -68,3 +68,11 @@ def load_hermes_env() -> list[Path]:
         # older Windows). Retry once rather than dying on a BOM.
         load_dotenv(dotenv_path=env_path, override=True, encoding="latin-1")
     return [env_path]
+
+
+def legacy_main() -> None:
+    """Start the historical module entry points with their Hermes environment."""
+    load_hermes_env()
+    from .server import main
+
+    main()

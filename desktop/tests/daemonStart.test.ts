@@ -15,7 +15,7 @@ import {
   __waitForDetachedStartupForTests as waitForDetachedStartup,
   daemonCommand
 } from '../src/commands/daemon.js'
-import type { ParsedArgs } from '../src/cli.js'
+import type { ParsedArgs } from '../src/cliArgs.js'
 
 function status(pid: number, state: DaemonStatus['state']): DaemonStatus {
   return {

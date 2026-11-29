@@ -206,11 +206,6 @@ class RealtimeAgentSession:
     native_provider_idle_closed: bool = False
     native_input_audio_bytes: int = 0
     native_response_requested_for_input: bool = False
-    native_forced_preamble_active: bool = False
-    native_forced_preamble_transcript: str | None = None
-    native_forced_preamble_response_id: str | None = None
-    native_forced_preamble_audio_seen: bool = False
-    native_forced_hermes_turn_active: bool = False
     native_forced_summary_active: bool = False
     native_forced_summary_done: bool = False
     # Monotonic ownership token for delivery-confirm alarms. A later result or
@@ -1439,122 +1434,6 @@ class RealtimeAgentHandler:
         session.native_forced_summary_committed = False
         session.native_forced_summary_text_parts.clear()
 
-    async def _start_forced_hermes_preamble(
-        self,
-        ws: web.WebSocketResponse,
-        session: RealtimeAgentSession,
-        connection: RealtimeAgentConnection,
-        transcript: str,
-        force_reason: str,
-    ) -> None:
-        if session.native_forced_preamble_active or session.native_forced_hermes_turn_active:
-            return
-        session.native_forced_summary_active = False
-        session.native_forced_summary_done = False
-        session.native_forced_summary_response_id = None
-        session.native_forced_summary_result = None
-        session.native_forced_summary_buffer.clear()
-        session.native_forced_summary_committed = False
-        session.native_forced_summary_text_parts.clear()
-        session.native_forced_preamble_active = True
-        session.native_forced_preamble_transcript = transcript
-        session.native_forced_preamble_response_id = None
-        session.native_forced_preamble_audio_seen = False
-        self._log(
-            session,
-            "voice.hermes_forced_preamble.started",
-            {
-                "type": "voice.hermes_forced_preamble.started",
-                "reason": force_reason,
-                "transcript_preview": _compact_status_text(transcript),
-                "provider": session.provider,
-            },
-        )
-        with contextlib.suppress(Exception):
-            await connection.cancel_response()
-        await connection.request_response(
-            instructions=_forced_hermes_preamble_prompt(transcript)
-        )
-
-    def _should_forward_forced_preamble_event(
-        self,
-        session: RealtimeAgentSession,
-        event: ProviderEvent,
-    ) -> bool:
-        response_id = str(event.response_id or "").strip()
-        marker = response_id or "__blank_response_id__"
-        if session.native_forced_preamble_response_id is None:
-            session.native_forced_preamble_response_id = marker
-        if session.native_forced_preamble_response_id == marker:
-            return True
-        self._log(
-            session,
-            "voice.hermes_forced_preamble.suppressed_extra_response",
-            {
-                "type": "voice.hermes_forced_preamble.suppressed_extra_response",
-                "response_id": response_id or None,
-                "accepted_response_id": (
-                    None
-                    if session.native_forced_preamble_response_id == "__blank_response_id__"
-                    else session.native_forced_preamble_response_id
-                ),
-                "provider": session.provider,
-            },
-        )
-        return False
-
-    async def _finish_forced_hermes_preamble_and_run(
-        self,
-        ws: web.WebSocketResponse,
-        session: RealtimeAgentSession,
-        connection: RealtimeAgentConnection,
-        playback_drained: asyncio.Event,
-        *,
-        reason: str,
-    ) -> None:
-        transcript = (session.native_forced_preamble_transcript or "").strip()
-        response_id = session.native_forced_preamble_response_id
-        audio_seen = session.native_forced_preamble_audio_seen
-        session.native_forced_preamble_active = False
-        session.native_forced_preamble_transcript = None
-        session.native_forced_preamble_response_id = None
-        session.native_forced_preamble_audio_seen = False
-        if not transcript:
-            self._log(
-                session,
-                "voice.hermes_forced_preamble.no_transcript",
-                {
-                    "type": "voice.hermes_forced_preamble.no_transcript",
-                    "reason": reason,
-                    "provider": session.provider,
-                },
-            )
-            return
-
-        self._log(
-            session,
-            "voice.hermes_forced_preamble.finished",
-            {
-                "type": "voice.hermes_forced_preamble.finished",
-                "reason": reason,
-                "response_id": None if response_id == "__blank_response_id__" else response_id,
-                "audio_seen": audio_seen,
-                "provider": session.provider,
-                # The acknowledgement the user hears before the Hermes run
-                # ("I'll check Hermes"). Logged so the pre-injection speech is
-                # reconstructable (duplicate-status / deferral diagnosis).
-                "transcript_preview": _compact_status_text(transcript),
-            },
-        )
-        await self._run_forced_hermes_turn_from_transcript(
-            ws,
-            session,
-            connection,
-            playback_drained,
-            transcript,
-            speak_pre_status=not audio_seen,
-        )
-
     async def _pump_provider_events(
         self,
         ws: web.WebSocketResponse,
@@ -1654,26 +1533,6 @@ class RealtimeAgentHandler:
                         else:
                             await connection.request_response()
             elif event.kind == ProviderEventKind.RESPONSE_STARTED:
-                if session.native_forced_preamble_active:
-                    if not self._should_forward_forced_preamble_event(session, event):
-                        continue
-                    if not self._mark_provider_response_started(session, event):
-                        continue
-                    await self._send(
-                        ws,
-                        session,
-                        {
-                            "type": SERVER_EVT_RESPONSE_STARTED,
-                            "provider": session.provider,
-                            "model": session.model,
-                            "voice": session.voice,
-                            "session_id": session.session_id,
-                            "chat_session_id": session.chat_session_id,
-                            "response_id": event.response_id,
-                            "phase": "forced_hermes_preamble",
-                        },
-                    )
-                    continue
                 if session.native_forced_summary_active:
                     if self._should_forward_provider_response_event(session, event):
                         if not self._mark_provider_response_started(session, event):
@@ -1709,21 +1568,6 @@ class RealtimeAgentHandler:
                     },
                 )
             elif event.kind == ProviderEventKind.OUTPUT_TEXT_DELTA:
-                if session.native_forced_preamble_active:
-                    if not self._should_forward_forced_preamble_event(session, event):
-                        continue
-                    await self._send(
-                        ws,
-                        session,
-                        {
-                            "type": SERVER_EVT_RESPONSE_DELTA,
-                            "source": "provider",
-                            "delta": str(event.payload.get("delta") or ""),
-                            "response_id": event.response_id,
-                            "phase": "forced_hermes_preamble",
-                        },
-                    )
-                    continue
                 if session.native_forced_summary_active:
                     if self._should_forward_provider_response_event(session, event):
                         delta = str(event.payload.get("delta") or "")
@@ -1758,15 +1602,6 @@ class RealtimeAgentHandler:
                 # The provider is producing audio for this response; take the
                 # floor so filler/relay-TTS can't overlap (ADR 33).
                 session.floor.acquire(FloorMouth.PROVIDER)
-                if session.native_forced_preamble_active:
-                    if not self._should_forward_forced_preamble_event(session, event):
-                        continue
-                    payload = await self._provider_audio_delta_event(ws, session, event)
-                    if payload is not None:
-                        payload["phase"] = "forced_hermes_preamble"
-                        session.native_forced_preamble_audio_seen = True
-                        await self._send(ws, session, payload)
-                    continue
                 if session.native_forced_summary_active:
                     if self._should_forward_provider_response_event(session, event):
                         if session.native_forced_summary_committed:
@@ -1788,19 +1623,6 @@ class RealtimeAgentHandler:
                 # Provider finished emitting audio for this response; release the
                 # floor so a pending background result / filler can proceed.
                 session.floor.release(FloorMouth.PROVIDER)
-                if session.native_forced_preamble_active:
-                    if not self._should_forward_forced_preamble_event(session, event):
-                        continue
-                    await self._send(
-                        ws,
-                        session,
-                        {
-                            "type": SERVER_EVT_OUTPUT_AUDIO_DONE,
-                            "response_id": event.response_id,
-                            "phase": "forced_hermes_preamble",
-                        },
-                    )
-                    continue
                 if session.native_forced_summary_active:
                     if self._should_forward_provider_response_event(session, event):
                         audio_done_event = {
@@ -1824,29 +1646,6 @@ class RealtimeAgentHandler:
                     },
                 )
             elif event.kind == ProviderEventKind.FUNCTION_CALL_COMPLETED:
-                if session.native_forced_preamble_active:
-                    call = _tool_call_from_provider_event(event)
-                    self._log(
-                        session,
-                        "voice.hermes_forced_preamble.tool_call_suppressed",
-                        {
-                            "type": "voice.hermes_forced_preamble.tool_call_suppressed",
-                            "response_id": str(event.response_id or "").strip() or None,
-                            "tool_name": call.name or None,
-                            "call_id": call.call_id or None,
-                            "provider": session.provider,
-                        },
-                    )
-                    with contextlib.suppress(Exception):
-                        await connection.cancel_response()
-                    await self._finish_forced_hermes_preamble_and_run(
-                        ws,
-                        session,
-                        connection,
-                        playback_drained,
-                        reason="tool_call_suppressed",
-                    )
-                    continue
                 if session.native_forced_summary_active:
                     await self._handle_forced_summary_tool_call(
                         ws,
@@ -1879,17 +1678,6 @@ class RealtimeAgentHandler:
             elif event.kind == ProviderEventKind.RESPONSE_DONE:
                 # Safety net: a response may end without a clean AUDIO_DONE.
                 session.floor.release(FloorMouth.PROVIDER)
-                if session.native_forced_preamble_active:
-                    if not self._should_forward_forced_preamble_event(session, event):
-                        continue
-                    await self._finish_forced_hermes_preamble_and_run(
-                        ws,
-                        session,
-                        connection,
-                        playback_drained,
-                        reason="response_done",
-                    )
-                    continue
                 if self._is_intermediate_tool_response_done(session, event):
                     continue
                 if session.native_forced_summary_active:
@@ -1914,24 +1702,6 @@ class RealtimeAgentHandler:
                 )
                 self._mark_provider_response_done(session, event)
             elif event.kind == ProviderEventKind.ERROR:
-                if session.native_forced_preamble_active:
-                    self._log(
-                        session,
-                        "voice.hermes_forced_preamble.provider_error",
-                        {
-                            "type": "voice.hermes_forced_preamble.provider_error",
-                            "message": str(event.payload.get("message") or "provider error"),
-                            "provider": session.provider,
-                        },
-                    )
-                    await self._finish_forced_hermes_preamble_and_run(
-                        ws,
-                        session,
-                        connection,
-                        playback_drained,
-                        reason="provider_error",
-                    )
-                    continue
                 error_message = str(event.payload.get("message") or "provider error")
                 if _is_provider_idle_timeout(error_message):
                     # The provider ended the conversation after prolonged true
@@ -2564,127 +2334,6 @@ class RealtimeAgentHandler:
             )
             await self._close_native_session(session, "provider_response_request_failed")
             return False
-
-    async def _run_forced_hermes_turn_from_transcript(
-        self,
-        ws: web.WebSocketResponse,
-        session: RealtimeAgentSession,
-        connection: RealtimeAgentConnection,
-        playback_drained: asyncio.Event,
-        transcript: str,
-        *,
-        speak_pre_status: bool = True,
-    ) -> None:
-        if session.native_forced_hermes_turn_active:
-            return
-        session.native_forced_hermes_turn_active = True
-        session.native_forced_summary_generation += 1
-        session.native_forced_summary_active = False
-        session.native_forced_summary_done = False
-        session.native_forced_summary_response_id = None
-        session.native_forced_summary_result = None
-        session.native_forced_summary_buffer.clear()
-        session.native_forced_summary_committed = False
-        session.native_forced_summary_text_parts.clear()
-        call_id = f"forced-hermes-{session.event_seq + 1}"
-        try:
-            with contextlib.suppress(Exception):
-                await connection.cancel_response()
-            if speak_pre_status:
-                await self._send_pre_hermes_status(ws, session, call_id)
-            result = await self._run_brokered_tool(
-                ws,
-                session,
-                ToolCallEvent(
-                    call_id=call_id,
-                    name="hermes_run_task",
-                    arguments={
-                        "text": transcript,
-                        "profile": session.profile or "",
-                        "session_id": session.chat_session_id or "",
-                        "mode": "run",
-                    },
-                ),
-            )
-            if result.get("promoted"):
-                await self._begin_background_delivery(
-                    ws,
-                    session,
-                    connection,
-                    origin="forced",
-                    call_id=None,
-                    transcript=transcript,
-                )
-                return
-            if result.get("cancelled"):
-                return
-            if result.get("ok") is False:
-                await self._send_error(
-                    ws,
-                    session,
-                    str(result.get("error") or "Hermes failed"),
-                    provider=session.provider,
-                )
-                return
-
-            # Every spoken mode delivers through the provider so the answer
-            # keeps the realtime voice; speak_verbatim differs only in the
-            # instructions (read the answer as written vs. natural summary).
-            # The forced-summary validator + relay-TTS fallback backstop both.
-            session.native_forced_summary_generation += 1
-            session.native_forced_summary_active = True
-            session.native_forced_summary_done = False
-            session.native_forced_summary_response_id = None
-            session.native_forced_summary_result = dict(result)
-            session.native_forced_summary_buffer.clear()
-            session.native_forced_summary_committed = False
-            session.native_forced_summary_text_parts.clear()
-            with contextlib.suppress(Exception):
-                await connection.cancel_response()
-            try:
-                exact_text = None
-                if (
-                    session.result_delivery == "speak_verbatim"
-                    and not _answer_is_structured(result)
-                ):
-                    exact_text = _forced_summary_fallback_text(result)
-                await connection.request_response(
-                    instructions=_result_delivery_prompt(
-                        session.result_delivery, transcript, result
-                    ),
-                    exact_text=exact_text,
-                )
-            except Exception as exc:  # noqa: BLE001 - the answer must still land
-                self._log(
-                    session,
-                    "voice.realtime_agent.summary_send_failed",
-                    {
-                        "type": "voice.realtime_agent.summary_send_failed",
-                        "run_id": session.hermes_run_id,
-                        "origin": "foreground",
-                        "error": f"{exc.__class__.__name__}: {exc}",
-                    },
-                )
-                await self._speak_fallback_answer(
-                    ws, session, result, reason="foreground_request_failed"
-                )
-                return
-            # Delivered-or-alarm, same as the background path: if no spoken
-            # delivery lands within the confirm window, force a text emit so
-            # a dead/stalled provider response can't silently eat the answer.
-            confirm = asyncio.create_task(
-                self._confirm_background_delivery(
-                    ws,
-                    session,
-                    dict(result),
-                    delivery_generation=session.native_forced_summary_generation,
-                )
-            )
-            confirm.add_done_callback(
-                _log_task_failure(session, "delivery_confirm_task")
-            )
-        finally:
-            session.native_forced_hermes_turn_active = False
 
     async def _send_pre_hermes_status(
         self,
@@ -5426,15 +5075,6 @@ def _force_hermes_reason_for_transcript(text: str) -> str | None:
         if phrase in normalized:
             return reason
     return None
-
-
-def _forced_hermes_preamble_prompt(transcript: str) -> str:
-    return (
-        "This is a pre-Hermes acknowledgement turn for the user's voice request. "
-        "Speak exactly: I'll check Hermes. Do not call tools. Do not add any "
-        "other words. After this acknowledgement the relay will run Hermes.\n\n"
-        f"User request: {transcript.strip()[:1000]}"
-    )
 
 
 def _delivery_note(delivered_text: str) -> str:

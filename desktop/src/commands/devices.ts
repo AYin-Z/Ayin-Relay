@@ -22,7 +22,7 @@
 // required.
 
 import { humanExpiry } from '../banner.js'
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { getActiveDesktopRelayUrl } from '../desktopConfig.js'
 import { formatError } from '../lib/hints.js'
 import { renderTable } from '../lib/table.js'

@@ -10,7 +10,7 @@
 // info/security are gated to the relay host (operators); when a remote caller
 // hits them we get a 403 and explain that honestly rather than failing raw.
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { getActiveDesktopRelayUrl } from '../desktopConfig.js'
 import { formatError } from '../lib/hints.js'
 import { theme as makeTheme, type Theme } from '../lib/theme.js'

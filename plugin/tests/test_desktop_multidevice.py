@@ -240,7 +240,7 @@ class DesktopMultiDeviceTests(unittest.IsolatedAsyncioTestCase):
         paired_session = Mock(device_id="paired-phone-1")
 
         with patch(
-            "plugin.relay.server._require_bearer_session",
+            "plugin.relay.server.require_bearer_session",
             return_value=(server, paired_session),
         ):
             response = await handle_desktop_dispatch(request)

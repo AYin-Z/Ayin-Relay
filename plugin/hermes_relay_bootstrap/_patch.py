@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 import sys
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("hermes_relay_bootstrap._patch")
 
 # Compatibility paths that `_handlers.register_routes()` can fill when native
 # upstream support is absent. Registration is method-aware in `_handlers.py`;
@@ -198,9 +198,6 @@ def _maybe_register_routes(app, adapter) -> None:
             "will inject only missing compatibility routes."
         )
 
-    # Defer the heavy import until we're actually going to register. This
-    # keeps the bootstrap cheap for `python -c "1+1"` style invocations
-    # that never use aiohttp meaningfully.
     try:
         from . import _handlers
     except Exception as exc:

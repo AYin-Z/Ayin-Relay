@@ -12,7 +12,10 @@ on:
   push:
     branches: [main, dev]
     paths:
-      - "plugin/*.py"
+      - "plugin/**/*.py"
+      - "!plugin/dashboard/**"
+      - "plugin/requirements.txt"
+      - "hermes_relay_bootstrap.pth"
       - "plugin/plugin.yaml"
       - "plugin/relay/**"
       - "plugin/tools/**"
@@ -20,6 +23,7 @@ on:
       - "relay_server/**"
       - "hermes_relay_bootstrap/**"
       - "pyproject.toml"
+      - "uv.lock"
       - "scripts/build-signed-windows-connector.py"
       - "scripts/prepare-windows-connector-deployment.py"
       - "scripts/tests/prepare_windows_connector_deployment_test.py"
@@ -27,6 +31,7 @@ on:
       - "scripts/check-plugin-version-sync.py"
       - "scripts/check-server-version-sync.py"
       - "scripts/bump-plugin-version.sh"
+      - "scripts/tests/bump_plugin_version_test.py"
       - "scripts/bump-server-version.sh"
       - ".github/workflows/ci-plugin.yml"
 
@@ -51,6 +56,17 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Verify Python dependency lock matches the package manifest
+        run: |
+          python -m pip install uv
+          uv lock --check --default-index https://pypi.org/simple
+          python scripts/tests/bump_plugin_version_test.py
+
+      - name: Check bootstrap ownership and import boundaries
+        run: |
+          uv sync --locked --extra dev --no-install-project --default-index https://pypi.org/simple
+          .venv/bin/python -m pytest -q plugin/tests/test_compat.py plugin/tests/test_native_layout_imports.py
 
       - name: Syntax check (plugin relay — canonical location)
         run: |
@@ -112,6 +128,7 @@ jobs:
             plugin/tests/test_secure_link_setup.py \
             plugin/tests/test_secure_proxy_security.py \
             plugin/tests/test_secure_proxy_sessions.py \
+            plugin/tests/test_realtime_agent_routes.py \
             plugin/tests/test_voice_routes.py \
             plugin/tests/test_realtime_agent_openai_provider.py \
             plugin/tests/test_realtime_agent_xai_provider.py \
@@ -127,7 +144,6 @@ jobs:
             scripts/tests/build_signed_windows_connector_test.py \
             scripts/tests/prepare_windows_connector_deployment_test.py \
             plugin/tests/test_profile_plugin_registration.py \
-            plugin/tests/test_native_layout_imports.py \
             plugin/tests/test_profile_discovery.py \
             plugin/tests/test_profiles_updated_broadcast.py \
             plugin/tests/test_git_state.py \

@@ -3,7 +3,7 @@
 // `run_agent.py::tools.list`, see note in CLAUDE.md) and prints a summary
 // so the user can see which toolsets are enabled before spending a prompt.
 
-import type { ParsedArgs } from '../cli.js'
+import type { ParsedArgs } from '../cliArgs.js'
 import { desktopRelayIdentity } from '../deviceIdentity.js'
 import { resolveCredentials } from '../credentials.js'
 import { GatewayClient } from '../gatewayClient.js'

@@ -508,47 +508,6 @@ class RealtimeAgentRoutesTests(AioHTTPTestCase):
         self.assertIsInstance(payload, dict)
         return payload
 
-    async def _complete_forced_hermes_preamble(
-        self,
-        ws,
-        fake_provider: FakeNativeProvider,
-        *,
-        response_id: str = "resp-forced-preamble",
-    ) -> list[dict[str, Any]]:
-        await fake_provider.connection.emit(
-            ProviderEvent(ProviderEventKind.RESPONSE_STARTED, response_id=response_id)
-        )
-        await fake_provider.connection.emit(
-            ProviderEvent(
-                ProviderEventKind.OUTPUT_TEXT_DELTA,
-                response_id=response_id,
-                payload={"delta": "I'll check Hermes."},
-            )
-        )
-        await fake_provider.connection.emit(
-            ProviderEvent(
-                ProviderEventKind.AUDIO_DELTA,
-                response_id=response_id,
-                payload={"audio": b"\2\0" * 80},
-            )
-        )
-        await fake_provider.connection.emit(
-            ProviderEvent(ProviderEventKind.AUDIO_DONE, response_id=response_id)
-        )
-        await fake_provider.connection.emit(
-            ProviderEvent(ProviderEventKind.RESPONSE_DONE, response_id=response_id)
-        )
-
-        events: list[dict[str, Any]] = []
-        for _ in range(20):
-            event = await self._next_ws_event(ws)
-            events.append(event)
-            if event["type"] == "voice.output_audio.done":
-                break
-        else:
-            self.fail("expected forced Hermes preamble audio")
-        return events
-
     async def test_realtime_agent_config_requires_auth(self) -> None:
         resp = await self.client.get("/voice/realtime-agent/config")
         self.assertEqual(resp.status, 401)

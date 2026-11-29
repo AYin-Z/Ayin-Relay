@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 
-import type { ParsedArgs } from '../src/cli.js'
+import type { ParsedArgs } from '../src/cliArgs.js'
 import { displayAccessMode, hostsCommand, parseAccessMode } from '../src/commands/hosts.js'
 import { getActiveDesktopRelayUrl, getDesktopHostAliases, setDesktopConfigPath } from '../src/desktopConfig.js'
 import { getHostAccessMode, getHostCapabilityPolicies } from '../src/lib/hostAccessPolicy.js'

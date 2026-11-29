@@ -8,8 +8,6 @@ files.
 
 from __future__ import annotations
 
-from importlib import import_module
-import sys
+from plugin import hermes_relay_bootstrap
 
-_module = import_module("plugin.hermes_relay_bootstrap")
-sys.modules[__name__] = _module
+hermes_relay_bootstrap._alias_as(__name__)
