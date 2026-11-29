@@ -18,8 +18,6 @@
 
 import { exec } from 'node:child_process'
 
-import type { RelayTransport } from './transport/RelayTransport.js'
-
 export interface ActiveEditorHint {
   version: 1
   /** epoch ms — lets the server decide whether the hint is stale. */
@@ -137,7 +135,9 @@ function hintEquals(a: ActiveEditorHint | null, b: ActiveEditorHint): boolean {
  * envelopes. Returns a stop function. Safe to call before auth — the
  * transport will just drop sends until auth resolves. */
 export function startEditorPoller(
-  relay: RelayTransport,
+  relay: {
+    sendChannel(channel: 'desktop', type: 'active_editor', payload: Record<string, unknown>): void
+  },
   intervalMs: number = 5000
 ): () => void {
   let last: ActiveEditorHint | null = null

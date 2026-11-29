@@ -13,6 +13,9 @@ const none = {
 };
 
 assert.deepEqual(classifyCiPaths(['README.md']), none);
+for (const tool of ['scripts/architecture-imports.py', 'scripts/architecture-js-imports.cjs']) {
+  assert.deepEqual(classifyCiPaths([tool]), { ...none, desktop: true });
+}
 assert.deepEqual(classifyCiPaths(['desktop/src/cli.ts']), { ...none, desktop: true });
 assert.deepEqual(classifyCiPaths(['.github/workflows/approve-release-extensions.yml']), {
   ...none,

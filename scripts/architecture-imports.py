@@ -8,7 +8,9 @@ in docs/architecture-map.md.
 
 from __future__ import annotations
 
+import argparse
 import ast
+from graphlib import CycleError, TopologicalSorter
 import json
 from pathlib import Path
 import subprocess
@@ -46,6 +48,10 @@ def python_edges(paths: list[str]) -> set[tuple[str, str]]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-desktop", action="store_true",
+                        help="reject cycles in local desktop/src imports, including type imports")
+    args = parser.parse_args()
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode()
     paths = [p for p in tracked.split("\0") if p and (ROOT / p).is_file()]
     js = subprocess.run(
@@ -53,6 +59,16 @@ def main() -> None:
         input=json.dumps(paths), text=True, stdout=subprocess.PIPE,
     )
     js_paths, js_edges = json.loads(js.stdout)
+    if args.check_desktop:
+        graph = TopologicalSorter()
+        for source, target in js_edges:
+            if source.startswith("desktop/src/") and target.startswith("desktop/src/"):
+                graph.add(source, target)
+        try:
+            graph.prepare()
+        except CycleError as exc:
+            raise SystemExit("Desktop import cycle: " + " -> ".join(exc.args[1])) from exc
+        return
     edges = python_edges(paths)
     edges.update((source, target) for source, target in js_edges)
     print("digraph local_imports {")

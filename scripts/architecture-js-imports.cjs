@@ -22,7 +22,7 @@ for (const source of sources) {
       candidates.push(base + ext, path.join(base, 'index' + ext));
     }
     const target = candidates.find(candidate => files.has(candidate));
-    if (target && target !== source) edges.push([source, target]);
+    if (target) edges.push([source, target]);
   }
 }
 process.stdout.write(JSON.stringify([sources, edges]));

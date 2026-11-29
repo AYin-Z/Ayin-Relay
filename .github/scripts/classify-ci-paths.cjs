@@ -19,6 +19,7 @@ function classifyCiPaths(paths) {
   return {
     desktop: forceAll || under(['desktop/']) || exact([
       '.github/workflows/ci-desktop.yml',
+      'scripts/architecture-imports.py', 'scripts/architecture-js-imports.cjs',
       '.github/workflows/approve-release-extensions.yml',
       '.github/workflows/release-cli.yml',
     ]),

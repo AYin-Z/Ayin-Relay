@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type ServerResponse } from 'node:http'
 
-import type { ConnectorSetup } from '../commands/connector.js'
+import type { ConnectorSetup } from './connectorSetup.js'
 import { canonicalRelayUrl } from './hostAccessPolicy.js'
 
 const callbackPath = '/ayin-relay/enrollment'
